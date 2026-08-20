@@ -20,9 +20,12 @@ else
     exit 1
 fi
 
-# Show the version that will be pulled (from .env, defaults to latest).
+# Load DB creds and the target version from .env (needed for the backup step below).
 if [ -f .env ]; then
-    VERSION=$(grep -E '^RCONFIG_VERSION=' .env | cut -d= -f2)
+    set -a
+    source .env
+    set +a
+    VERSION="$RCONFIG_VERSION"
 fi
 echo "📦 Target image: rconfig/rconfig:${VERSION:-latest}"
 echo "   (edit RCONFIG_VERSION in .env to change this)"
@@ -34,12 +37,15 @@ echo
 if [[ ! $REPLY =~ ^[Nn]$ ]]; then
     echo "💾 Creating backup..."
     BACKUP_FILE="backup_$(date +%Y%m%d_%H%M%S).sql"
-    $DC exec -T db mysqldump -u root -p${MYSQL_ROOT_PASSWORD:-root_password} ${DB_DATABASE:-rconfig} > "$BACKUP_FILE" 2>/dev/null
-    if [ $? -eq 0 ]; then
+    BACKUP_LOG=$(mktemp)
+    if $DC exec -T db mysqldump -u root -p"${MYSQL_ROOT_PASSWORD:-root_password}" "${DB_DATABASE:-rconfig}" > "$BACKUP_FILE" 2>"$BACKUP_LOG"; then
         echo "✅ Backup saved to: $BACKUP_FILE"
     else
         echo "⚠️  Backup failed, but continuing..."
+        sed 's/^/   /' "$BACKUP_LOG"
+        rm -f "$BACKUP_FILE"
     fi
+    rm -f "$BACKUP_LOG"
     echo ""
 fi
 
