@@ -28,6 +28,20 @@ echo "📦 Target image: rconfig/rconfig:${VERSION:-latest}"
 echo "   (edit RCONFIG_VERSION in .env to change this)"
 echo ""
 
+# This compose file runs Redis inside the app container, which needs 8.2.19 or
+# later. Older images have no internal Redis, so refuse rather than start an
+# app that cannot reach Redis.
+MIN_VERSION="8.2.19"
+if [ -n "$VERSION" ] && [ "$VERSION" != "latest" ]; then
+    LOWEST=$(printf '%s\n%s\n' "$MIN_VERSION" "$VERSION" | sort -V | head -n1)
+    if [ "$LOWEST" != "$MIN_VERSION" ]; then
+        echo "❌ Error: RCONFIG_VERSION=$VERSION is older than $MIN_VERSION."
+        echo "   This docker-compose.yml needs $MIN_VERSION or later (Redis runs inside the app container)."
+        echo "   Set RCONFIG_VERSION=$MIN_VERSION or newer in .env, then run this script again."
+        exit 1
+    fi
+fi
+
 # Backup database
 read -p "📦 Create database backup before updating? (recommended) [Y/n]: " -n 1 -r
 echo
@@ -49,8 +63,10 @@ $DC pull
 
 # Recreate the app container on the new image. The entrypoint rebuilds the
 # config/route/view caches on start, so no manual cache clear is required.
+# --remove-orphans removes the old separate Redis container (rconfig_redis)
+# left over from compose files before 8.2.19.
 echo "🚀 Starting containers..."
-$DC up -d
+$DC up -d --remove-orphans
 
 # Wait for the app to come back up
 echo "⏳ Waiting for containers to start..."

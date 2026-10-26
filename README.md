@@ -76,7 +76,7 @@ vi .env
 
 ```env
 # Which prebuilt release to run (see Docker Hub tags). Pin it for production.
-RCONFIG_VERSION=8.2.7
+RCONFIG_VERSION=8.2.19
 
 APP_URL=http://your-server-ip:8080
 
@@ -190,13 +190,30 @@ chmod +x update.sh
 # 1. Set RCONFIG_VERSION in .env to the release you want (or leave "latest").
 # 2. Pull and restart:
 docker compose pull
-docker compose up -d
+docker compose up -d --remove-orphans
 
 # 3. Apply any new database migrations:
 docker compose exec app php artisan migrate --force
 ```
 
 Always back up the database before upgrading (see Backup below).
+
+### Upgrading to 8.2.19 from an older version
+
+From 8.2.19, Redis runs inside the app container and is password-protected
+automatically, so `docker-compose.yml` no longer has a separate `redis` service.
+
+1. Pull the latest version of this repository (`git pull`) to get the new
+   `docker-compose.yml`.
+2. Set `RCONFIG_VERSION=8.2.19` (or newer) in `.env`. The new compose file does
+   not work with older images.
+3. Run `./update.sh`, or the manual steps above. `--remove-orphans` removes the
+   old `rconfig_redis` container.
+
+Expect users to be logged out once, and any queued jobs that had not run yet to
+be dropped, because sessions and the queue move to the new Redis. The old
+`redis_data` volume is no longer used; remove it with
+`docker volume rm <project>_redis_data` once you are happy.
 
 ### Upgrading from a build-based install
 
@@ -209,7 +226,7 @@ unchanged:
 git pull
 
 # 2. Add a version pin to your existing .env (or set it to latest):
-echo "RCONFIG_VERSION=8.2.7" >> .env
+echo "RCONFIG_VERSION=8.2.19" >> .env
 
 # 3. Pull the image and restart. Your db_data and storage_data volumes,
 #    and your .env with its APP_KEY, carry over untouched.

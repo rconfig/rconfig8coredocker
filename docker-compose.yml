@@ -2,6 +2,9 @@ services:
   app:
     # Prebuilt multi-arch image from Docker Hub. Pin the version in .env
     # (RCONFIG_VERSION); it falls back to the latest stable release.
+    # Requires 8.2.19 or later: Redis runs inside this container (started by
+    # Supervisor, password generated on first start), so there is no separate
+    # Redis service. Older images have no internal Redis and will not work.
     # GHCR mirror: ghcr.io/rconfig/rconfig:${RCONFIG_VERSION:-latest}
     image: rconfig/rconfig:${RCONFIG_VERSION:-latest}
     container_name: rconfig_app
@@ -17,8 +20,10 @@ services:
       - DB_DATABASE=${DB_DATABASE:-rconfig}
       - DB_USERNAME=${DB_USERNAME:-rconfig_user}
       - DB_PASSWORD=${DB_PASSWORD:-rconfig_pass}
-      - REDIS_HOST=redis
-      - REDIS_PASSWORD=null
+      # Redis runs inside this container. Do not set REDIS_PASSWORD here: the
+      # entrypoint generates it on first start and saves it in .env, and a
+      # value here would override it.
+      - REDIS_HOST=127.0.0.1
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
     volumes:
@@ -31,10 +36,11 @@ services:
       # The .env file is bind mounted so key:generate and v8core:install can
       # write APP_KEY back to your host copy.
       - ./.env:/var/www/html/rconfig/.env
+      # Keeps the internal Redis data (queued jobs, sessions, cache) across
+      # container restarts and upgrades.
+      - redis_internal:/var/lib/redis
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "nc -z 127.0.0.1 80"]
@@ -67,25 +73,9 @@ services:
     networks:
       - rconfig_network
 
-  redis:
-    image: redis:7-alpine
-    container_name: rconfig_redis
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-    volumes:
-      - redis_data:/data
-    networks:
-      - rconfig_network
-
 volumes:
   db_data:
-  redis_data:
+  redis_internal:
   storage_data:
 
 networks:
